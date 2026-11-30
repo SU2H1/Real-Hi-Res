@@ -1,0 +1,129 @@
+# Universal Music Player 2.5: hand-over of unfinished work (2026-11-30)
+
+This folder (`wip/2.5/`) exists only to carry unfinished work from one session to the next. **Delete the whole folder
+before 2.5 is finished** (it must not be in the release commit).
+
+## Where things are
+
+- The product's repository is `SU2H1/Universal-Music-Player`. This branch was built in a session that could only
+  push to `SU2H1/Real-Hi-Res`, so it lives there as `claude/wizardly-galileo-mz8ip2` (draft pull request
+  SU2H1/Real-Hi-Res#9, "do not merge here"). It is based on Universal-Music-Player's unreleased 2.4.0 branch
+  `claude/kind-goldberg-fgzok6` (commit `6a3fcf1`); check whether that branch has moved or been merged to `main` since
+  and merge the newer state in.
+- The user's request and the specification: section "2.5" at the end of `docs/player-spec.md` (eleven items, the
+  user's words quoted under each). Every item is built in both apps (Python/Tk and Rust/egui), with Japanese texts,
+  parity vectors and tests.
+- `wip/2.5/BRIEF.md` is the brief the helper agents worked from (rules, how to build and test, the report format).
+  Its machine paths (`/home/user/venv312`, the scratchpad, `/home/user/Real-Hi-Res/rust/target`) belong to the old
+  container: set up Python 3.12 with Tk, NumPy, miniaudio and pytest again (`apt-get install python3-tk xdotool
+  fonts-noto-cjk libxkbcommon-x11-0 libasound2-dev`, a venv with `--system-site-packages`), and build Rust once.
+
+## State of the eleven items
+
+| Item | State |
+| --- | --- |
+| 4. Your Stats cards, Most Played's sort and periods; 5. Quality tooltip | **merged** in this branch |
+| 1. For You mixes | **merged** |
+| 2. The turning jacket; 9. cover search (MusicBrainz / Google), jacket click and menu | **merged**, two CI failures open (below) |
+| 7. Playback info controls; 8. ReplayGain, resampling, output format, dither | `wip/2.5/audio/` (9 patches on `86d9f2c`): both apps built, Rust GUI tests passed (34); the whole Python suite was not run after the last commits, and no report was written |
+| 11d. Tag tools | `wip/2.5/tagtools/` (6 patches on `86d9f2c`, the last one is a WIP commit): both cores, the Tk windows and the egui windows exist; the Rust app test was being written; hooks and Japanese texts may be incomplete; nothing verified by the lead |
+| 3. Close buttons; 10. dragging a genre onto another | `wip/2.5/library/` (3 patches on `c0804d8`, the last one WIP): the Tk side is done with tests; the Rust side (`genredrag.rs`, the X on every egui window) was in progress |
+| 11a/11b. DSP chain and component files | `wip/2.5/dsp/` (2 patches on `86d9f2c`, the last one WIP): only the Python core `dspchain.py`, the chain in the Python engine and example components; no Rust, no DSP Manager, no tests seen by the lead |
+| 6. Windows taskbar buttons | not started (the task text is in this file, below) |
+| 11e. Layout | not started |
+| 11c. VST adapter | not started (build after the DSP chain) |
+| Version 2.5.0, README, CLAUDE.md, release notes, packaged READMEs, screenshots | not started |
+
+Apply a package: `git checkout -b wt/<name> <base>` and `git am wip/2.5/<name>/*.patch`, finish and test it there,
+then merge it into the working branch. Expect these merge conflicts, all mechanical: `realhires/assets/lang/ja.json`
+(take either side, then `python tests/i18n_keys.py --merge` and `python rust/tools/gen_i18n_vectors.py`),
+`tests/i18n_keys.py` (`PY_FILES += [...]` lines: keep both), `realhires/player_gui.py` (imports and the bases of
+`class PlayerApp(TabsMixin, PlacesMixin, MoodsMixin, ForYouMixin, JacketMixin)`: keep all), and lists of menu entries
+or Library entries in older tests (update the expectation, never delete the test).
+
+The audio package must be merged before the DSP chain is finished (both change `player.filter_chain()` and
+`audio::decode_args()`; the order of processing is ReplayGain, equalizer, DSP chain, VST plugins, volume, dither).
+
+## Open CI failures on commit `1fbdd9c` (not investigated yet)
+
+1. `tests/test_jacket_25.py::test_the_jacket_turns_over_and_covers_come_from_musicbrainz` on macOS x86_64 (Tk):
+   `assert app.np_side == "songs" and j.turning()` got `('songs', None)`: on the slow runner the 360 ms turn had
+   already ended when the test looked. The test must not depend on catching the turn in flight (set a long duration
+   for that check, or record that a turn ran).
+2. Rust `jacket::tests::the_jacket_turns_over_and_covers_come_from_musicbrainz` on Windows x64: panicked at
+   `crates/gui/src/jacket.rs:613` after 180 s (both runs). Read the job log for the message; probably the same kind
+   of timing, or the fake server.
+3. `tests/test_covers.py::test_scrolling_the_album_grid_does_not_run_ffmpeg_again` on macOS arm64: "30 s: 108 FFmpeg
+   runs, 0 queued". This test existed before 2.5 and was already unstable on that runner in 2.4 (see the 2.4 commits
+   "Cover grid test: …"); check whether the sixteenth Library entry or the jacket's `back_picture()` adds FFmpeg runs.
+4. Earlier, once: the Intel macOS FFmpeg download answered HTTP 429 when the push run and the pull-request run
+   downloaded at the same time (not caused by the changes; commented on the pull request).
+
+## Facts from the merged packages, for README, CLAUDE.md and the release notes
+
+**Item 4 and 5 (stats).** Release notes: "Your Stats: every card now leads somewhere. Click Top song, Top artist, Top
+album or Top genre to open Most Played with that ranking; click Your biggest day to jump to that day in the calendar;
+the other cards open Details. Most Played has a new Genres ranking, a Sort by switch (Times played or Time listened;
+the number it is sorted by is highlighted), and its own period control: Day, Week, Month, Year or All time, with ‹ and
+› to step back and forward. Hovering a song's Quality now shows its bit rate as well as its resolution ("24-bit/96 kHz
+· 2,304 kbps"), in every song list, on the playback bar's quality badge and on the Format line of Now Playing's
+Details. In a small window the Rust app's playback bar no longer runs under its buttons."
+CLAUDE.md: `stats.py`/`stats.rs`: `LEADERBOARD_KINDS` has "genres"; `LEADERBOARD_SORTS`; `leaderboard(..., by)` / Rust
+`leaderboard_by()`; `SPAN_UNITS`, `period_span()`, `span_days()`, `span_name()`, `span_range()`, `span_title()`
+(vectors in `python_leaderboard.json`). `musiclib.quality_detail()` with the bit rate; `Library.first_play()`. Tk
+`player_stats.py` (`open_most_played()`, `card_target()`, `draw_segments()`, `draw_controls()`, `MostPlayedPage.step()`)
+and new `player_quality.py` (`AreaTip`, `quality_tip()`, `badge_tip()`, `details_tip()`); Rust `leaderboard.rs`
+(`MostState`, `CardTarget`, `segments()`, `span_nav()`, `Player::open_most_played()`/`card_click()`). The Rust LCD
+shrinks to 200 px (it ran under the Like button at 1024 px). An artist's page shows album cards, so "an artist's songs"
+means an album opened from it. Gotchas: egui tooltips in headless tests need the pointer still for about half a
+second of frame time; a general date pattern in `00-core.json` takes week names unless the week patterns come first;
+never add a `tr_text()` pattern for a bare number.
+
+**Item 1 (For You).** Release notes: "For You: the player now makes mixes for you from the songs you like, how much
+of each song you listen to, and the time you spend with it. Open For You on the Library page or in the sidebar (above
+Liked Songs). You get a Favourites Mix, On Repeat (what you played most in the last 30 days), Rediscover (songs you
+loved and have not played for two months), New For You (songs you have not played yet by artists, albums and genres
+you like) and a Daily Mix that changes every day. A song you keep skipping sinks, a song you hear to the end rises,
+recent listening counts more than old, disliked songs never appear, and no mix has more than a few songs by one
+artist. Open a mix to Play or Shuffle it, or Save as Playlist to keep it as an ordinary playlist. Everything is worked
+out on your computer; nothing is sent anywhere. A mix appears once it has at least five songs."
+CLAUDE.md: core `recommend.py`/`recommend.rs` (`song_stats()`, `candidates()`, `mixes()`, `limit_artists()`,
+`spread_artists()`, `daily_mix()`, `key()`; constants `HALF_LIFE_DAYS` 60, `PRIOR_R` 0.5, `PRIOR_N` 2, `LIKE_POINTS` 2,
+`RETENTION_POINTS` 4, `TIME_UNIT` 180, `MIN_SONGS` 5, `MAX_PER_ARTIST` 4, `DAILY_PER_ARTIST` 3, `MIN_FILL` 12, sizes
+50/30/30/30/40); the time term is `Σ w·seconds·r` (with the spec's `Σ w·seconds`, a song skipped a hundred times
+ranked as a favourite); vectors `python3 rust/tools/gen_recommend_vectors.py` → `python_recommend.json`. Tk
+`player_foryou.py` (`ForYouMixin`, `ForYouPage`, `MixPage`, `Sidebar.PLAYLISTS`), Rust `foryou.rs` (`Page::ForYou`,
+`Page::Mix(id)`, `ForYouState`). The Library page has sixteen entries (README's count and
+`docs/gui-player-library.png` need updating). Gotchas: compare scores only through `recommend.key()`; code that
+writes plays outside `_listen_end()` must call `foryou_changed()` (Tk) or bump `history_gen` (Rust); at 1024 × 768
+the egui sidebar scrolls, so tests scroll to its lower entries before clicking.
+
+**Items 2 and 9 (jacket).** Release notes: "The cover turns over. On Now Playing, swipe the cover sideways, click one
+of the two dots under it, or press ← / → with the pointer over it: the jacket turns over like a record sleeve, and its
+back shows the album's songs, inside the cover's own square, over the cover mirrored and blurred. The song playing is
+bold; double-click a song to play it. A click on the cover now opens the album; right-click it for Cover…, Change
+Cover…, Search Cover Online and Go to Album. Search Cover Online now offers MusicBrainz…, which finds the album on
+MusicBrainz and shows the covers of its releases from the Cover Art Archive (click one to see it large, then Use this
+cover), or Google Images as before. It is also in the menus of songs and albums."
+CLAUDE.md: core `jacket.py`/`jacket.rs` (`FLIP_MS` 360, `FADE_MS` 120, `DARKEN` 0.35, `PERSPECTIVE` 0.06, `SWIPE_PX`
+60, `turn_frame()`, `drag_progress()`, `drag_finishes()`, `back_layout()`), `coverart.py`/`coverart.rs`
+(`DEFAULT_SERVER` https://coverartarchive.org, `$REALHIRES_COVERART`, `MAX_RELEASES` 12, `THUMB_PX` 250, one download
+at a time, never retried, 404 = no cover, 429/503 end the batch), `covers.back_picture()`; vectors `python3
+rust/tools/gen_jacket_vectors.py`. Tk `player_jacket.py` (`Jacket`, `turn_picture()`, `JacketMixin`),
+`player_coverart.py` (`CoverSearchWindow`); Rust `jacket.rs`, `coversearch.rs`. `$REALHIRES_NO_ANIMATION` makes the
+turn instant (tests). **Still to do for the docs: credit the Cover Art Archive** in the README, the packaged READMEs
+and the release notes (it is already in the search window and About). Not checked: the Tk Cover window's button row
+in Japanese at 1024 px may run past the screen.
+
+## The task text for item 6 (taskbar), as it was given to the helper that was stopped before writing anything
+
+Windows' thumbnail toolbar (`ITaskbarList3::ThumbBarAddButtons`/`ThumbBarUpdateButtons`; clicks arrive as
+`WM_COMMAND` with `HIWORD(wParam) == THBN_CLICKED` 0x1800; add the buttons after the registered message
+"TaskbarButtonCreated" and again when it repeats). Python: `realhires/taskbar.py`, ctypes only (the Tk toplevel's HWND
+is `GetParent(winfo_id())`; wrap its window procedure with `SetWindowLongPtrW`, keep the callback alive, restore it
+before the window is destroyed, declare `argtypes`/`restype` everywhere). Rust: `rust/crates/gui/src/taskbar.rs` with
+the `windows` crate the workspace already uses (`SetWindowSubclass`, a queue the app drains every frame). Split a
+pure part (button states, tooltips, icon pixels, decoding the message) that is tested everywhere from the thin
+Windows-only part, which must fail silently. Neither can be run on Linux: check the Rust part with `cargo check
+--target x86_64-pc-windows-gnu` if possible, and write Windows-only tests that CI's Windows runner runs (attach to a
+real window, send the button messages, check the callbacks). Reuse the playback bar's existing tooltip texts.
