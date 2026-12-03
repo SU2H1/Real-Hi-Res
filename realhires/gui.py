@@ -46,12 +46,13 @@ except ImportError as exc:  # e.g. Debian/Ubuntu Python without python3-tk
         f"(Details: {exc})"
     ) from exc
 
-from . import __version__
+from . import __version__, applog
 from . import settings as settings_mod
 from .eta import ScanEta, file_sizes, fmt_about
 from .fix import FIXABLE_VERDICTS, fix_advice, fix_outlook
 from . import lyrics as lyrics_mod
 from .listing import list_source
+from .logwindow import LogMixin
 from .pool import MultiProcessPool, effective_jobs
 from .probe import ToolMissingError, external_env, require_tools
 from .report import write_csv, write_json
@@ -158,11 +159,13 @@ class Scanner(threading.Thread):
                     except Exception as exc:  # noqa: BLE001 - e.g. a crashed worker
                         r = FileResult(path=os.path.abspath(futures[fut]), verdict=ERROR, reasons=[str(exc)],
                                        summary=f"Could not analyse: {exc}")
+                    applog.scan_failure(r)  # 1.13.0: an analysis that failed, with FFmpeg's words
                     if store is not None:
                         store.put(r, skey, self.max_seconds, plot=r.plot)
                     self.out.put(("result", r))
             self.out.put(("done", "stopped" if self.stop_event.is_set() else None))
         except Exception as exc:  # noqa: BLE001
+            applog.error("scan", "The scan stopped: " + applog.traceback_text(type(exc), exc, exc.__traceback__))
             self.out.put(("error", str(exc)))
         finally:
             if store is not None:
@@ -1432,7 +1435,7 @@ class CardGrid(ttk.Frame):
             self.canvas.yview_moveto(top)
 
 # -------------------------------------------------------------------- app ---
-class App(ttk.Frame):
+class App(LogMixin, ttk.Frame):
     COLUMNS = ("verdict", "why", "claimed", "estimated", "bandwidth", "fix", "name", "folder")
     HEADINGS = {"verdict": "Verdict", "why": "Why", "claimed": "Claimed", "estimated": "Real (est.)",
                 "bandwidth": "Bandwidth", "fix": "After fix", "name": "File", "folder": "Folder"}
@@ -1485,6 +1488,7 @@ class App(ttk.Frame):
         self._values_cache: Dict[str, tuple] = {}  # path -> (result, row values)
         self.quick_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="Add a folder or files, then press Scan.")
+        self._init_log()                            # Help -> Show Log… (logwindow.py)
         self._build_menu()
         self._build()
         self.grid(sticky="nsew")
@@ -1546,7 +1550,11 @@ class App(ttk.Frame):
         v.add_command(label="Show all files", command=lambda: self.set_filters(VERDICT_ORDER))
         m.add_cascade(label="View", menu=v)
         h = tk.Menu(m, tearoff=False)
+        h.add_command(label="Show Log…", command=self.show_log)
+        h.add_command(label="Copy Diagnostic Information", command=self.copy_diagnostics)
+        h.add_separator()
         h.add_command(label="About Real-Hi-Res", command=self.about)
+        self.help_menu = h
         m.add_cascade(label="Help", menu=h)
         self.root.configure(menu=m)
         self.root.bind_all(f"<{mod}-o>", lambda e: self.add_folder())
@@ -2975,6 +2983,8 @@ def main(argv=None) -> int:
               "On a server or over SSH use the command-line tool instead "
               "(realhires / realhires-cli).", file=sys.stderr)
         return 1
+    applog.start_app()  # 1.13.0: the log, from the facts of this start on
+    applog.install_tk_hook(root)
     root.title(f"Real-Hi-Res {__version__} — fake hi-res & fake lossless detector")
     root.geometry("1280x820")
     root.minsize(900, 600)

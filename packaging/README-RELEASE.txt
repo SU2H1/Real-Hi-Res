@@ -50,6 +50,12 @@ next to each song, as LRCGET does (plain lyrics as <name>.txt); no scan is
 needed.  Songs are looked up by their title/artist/album tags and length, one
 at a time as LRCLIB asks, and songs that already have an .lrc are skipped.
 The Lyrics tab of the dashboard shows them.
+Help > "Show Log..." shows the error log as it grows (files that could not be
+analysed or fixed, with FFmpeg's whole output, and LRCLIB failures), with
+Errors/Warnings/Everything, Copy and Open Log Folder; Help > "Copy Diagnostic
+Information" copies the version, the system, FFmpeg and the last errors for
+an issue.  The log stays on your computer (a "logs" folder next to the saved
+results, 14 days at most) and is never sent anywhere.
 "Settings..." lets you change detection thresholds, scanning options, display
 and fixing preferences; they are saved and also used by the command-line tool.
 
@@ -71,7 +77,7 @@ clicking realhires-cli.exe opens the app instead.
 
   Run with --help for all options (--only problems, --csv, --json,
   --spectrogram DIR, --fix, --fix-dir DIR, --lyrics, --lyrics-only,
-  --set NAME=VALUE, -v ...).
+  --log FILE, --set NAME=VALUE, -v ...).
 
 First launch on macOS
 ---------------------

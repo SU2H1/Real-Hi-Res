@@ -2978,7 +2978,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-cli"
-version = "1.12.1"
+version = "1.13.0"
 dependencies = [
  "clap",
  "ctrlc",
@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-core"
-version = "1.12.1"
+version = "1.13.0"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -3006,7 +3006,7 @@ dependencies = [
 
 [[package]]
 name = "realhires-gui"
-version = "1.12.1"
+version = "1.13.0"
 dependencies = [
  "eframe",
  "egui",

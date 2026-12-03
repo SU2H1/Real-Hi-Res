@@ -44,6 +44,9 @@ details say whether it stays marked fake afterwards; a pop-up sums up each
 fix.  "Get lyrics..." (Ctrl/Cmd+L) downloads synced lyrics for the selected
 songs from LRCLIB (lrclib.net), as LRCGET does, and saves them as .lrc files
 next to the songs; the dashboard's Lyrics tab shows them.
+Help > "Show Log..." shows the error log as it grows (the same files as the
+Python version's), and Help > "Copy Diagnostic Information" copies the
+version, the system, FFmpeg and the last errors for an issue.
 "Settings..." holds the detection thresholds, scanning, saved results,
 display, fixing and lyrics options.
 
@@ -57,7 +60,8 @@ Command line
 
   The options are those of the Python version's realhires-cli: run with
   --help (--only problems, --csv, --json, --spectrogram DIR, --fix,
-  --fix-dir DIR, --lyrics, --lyrics-only, --set NAME=VALUE, -v ...).
+  --fix-dir DIR, --lyrics, --lyrics-only, --log FILE, --set NAME=VALUE,
+  -v ...).
 
 First launch on macOS
 ---------------------

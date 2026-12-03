@@ -9,8 +9,9 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _saved_results_in_tmp(tmp_path, monkeypatch):
-    """Never touch the user's saved results (store.py); subprocesses inherit it."""
+    """Never touch the user's saved results (store.py) or log (applog.py); subprocesses inherit it."""
     monkeypatch.setenv("REALHIRES_RESULTS", str(tmp_path / "results.sqlite"))
+    monkeypatch.setenv("REALHIRES_LOGS", str(tmp_path / "logs"))  # 1.13.0: the error log
 
 
 def music_like(fs: int, seconds: float = 6.0, top_hz: float = None, seed: int = 0,

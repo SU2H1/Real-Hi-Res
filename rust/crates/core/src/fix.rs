@@ -948,9 +948,21 @@ fn convert(plan: &FixPlan, output: &str) -> (bool, String, &'static str) {
         Ok(o) => {
             let err = String::from_utf8_lossy(&o.stderr);
             let last = err.trim().lines().last().map(str::to_string);
-            (false, last.unwrap_or_else(|| format!("exit {}", o.status.code().unwrap_or(-1))), "")
+            let code = o.status.code().unwrap_or(-1);
+            // 1.13.0: FFmpeg's whole output goes into the log
+            crate::applog::error(
+                "fix",
+                &format!("{} could not be converted: FFmpeg failed (exit code {code}):\n{err}", plan.source),
+            );
+            (false, last.unwrap_or_else(|| format!("exit {code}")), "")
         }
-        Err(e) => (false, e.to_string(), ""),
+        Err(e) => {
+            crate::applog::error(
+                "fix",
+                &format!("{} could not be converted: FFmpeg could not be started: {e}", plan.source),
+            );
+            (false, e.to_string(), "")
+        }
     }
 }
 
@@ -1190,7 +1202,10 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
     })();
     let (before, tmp) = match prep {
         Ok(x) => x,
-        Err(e) => return fail(format!("Cannot write to {out_dir}: {e}")),
+        Err(e) => {
+            crate::applog::error("fix", &format!("{}: cannot write to {out_dir}: {e}", plan.source));
+            return fail(format!("Cannot write to {out_dir}: {e}"));
+        }
     };
     let result = (|| -> std::io::Result<FixOutcome> {
         let (ok, err, how) = convert(plan, &tmp);
@@ -1272,7 +1287,10 @@ pub fn run_fix(plan: &FixPlan, cfg: &Settings) -> FixOutcome {
     }
     match result {
         Ok(o) => o,
-        Err(e) => fail(format!("Could not save the fixed file: {e}")),
+        Err(e) => {
+            crate::applog::error("fix", &format!("{}: could not save the fixed file: {e}", plan.source));
+            fail(format!("Could not save the fixed file: {e}"))
+        }
     }
 }
 

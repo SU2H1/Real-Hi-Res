@@ -546,8 +546,16 @@ impl LrclibClient {
         Some(v.clamp(0.0, MAX_RETRY_AFTER_S))
     }
 
-    /// The parsed JSON answer, or None for 404.
+    /// The parsed JSON answer, or None for 404 (1.13.0: every failure goes into the log).
     pub fn request(&mut self, path: &str, params: &[(String, String)]) -> Result<Option<Value>, LyricsError> {
+        let got = self.ask(path, params);
+        if let Err(LyricsError::Failed(m)) = &got {
+            crate::applog::error("lyrics", m);
+        }
+        got
+    }
+
+    fn ask(&mut self, path: &str, params: &[(String, String)]) -> Result<Option<Value>, LyricsError> {
         let url = format!("{}{path}?{}", self.server, urlencode(params));
         let ua = user_agent();
         let headers = [("User-Agent", ua.as_str()), ("Accept", "application/json")];
@@ -609,6 +617,7 @@ impl LrclibClient {
                 }
             }
             if attempt < MAX_ATTEMPTS {
+                crate::applog::warning("lyrics", &format!("{path}: {problem}; trying again in {wait:.1} s"));
                 self.wait(wait)?;
                 backoff = (backoff * 2.0).min(MAX_BACKOFF_S);
             }

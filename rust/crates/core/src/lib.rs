@@ -12,6 +12,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::type_complexity, clippy::needless_range_loop)]
 
 pub mod analysis;
+pub mod applog;
 pub mod covers;
 pub mod dsp;
 pub mod eta;

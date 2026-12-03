@@ -23,6 +23,7 @@ use realhires::store::{open_store, settings_key, ResultStore};
 use realhires::verdict::{saved_note, FileResult, Verdict, VERDICT_ORDER};
 
 use crate::dialogs::{Confirm, ConfirmAction, FixDoneWindow, FixWindow, SettingsWindow, SummaryWindow};
+use crate::logwin::LogWindow;
 use crate::lyrics::{lyrics_job, LyricsWindow};
 use crate::plots::{self, SpectroTexture, State};
 use crate::style::*;
@@ -170,6 +171,8 @@ pub struct App {
     pub fix_done: Option<FixDoneWindow>,
     /// one at a time: LRCLIB wants sequential requests
     pub lyrics_win: Option<LyricsWindow>,
+    /// Help → Show Log… (logwin.rs), one at a time
+    pub log_win: Option<LogWindow>,
     pub confirm: Option<Confirm>,
     pub info: Option<(String, String)>,
     about: bool,
@@ -252,6 +255,7 @@ impl App {
             fix_win: None,
             fix_done: None,
             lyrics_win: None,
+            log_win: None,
             confirm: None,
             info: None,
             about: false,
@@ -1263,7 +1267,9 @@ impl App {
             && self.confirm.is_none()
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
-            if self.fix_done.is_some() {
+            if self.log_win.is_some() {
+                self.log_win = None;
+            } else if self.fix_done.is_some() {
                 self.fix_done = None;
             } else if self.lyrics_win.as_ref().is_some_and(|w| !w.running) {
                 self.lyrics_win = None;
@@ -1287,6 +1293,7 @@ impl App {
             || self.summary.is_some()
             || self.confirm.is_some()
             || self.lyrics_win.is_some()
+            || self.log_win.is_some()
             || self.fix_done.is_some();
         if typing || dialogs {
             return;
@@ -1422,6 +1429,7 @@ impl App {
         });
 
         crate::dialogs::show_all(self, &ctx);
+        crate::logwin::log_window(self, &ctx);
         if self.about {
             let mut open = true;
             egui::Window::new("About Real-Hi-Res").open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(&ctx, |ui| {
@@ -1540,6 +1548,14 @@ impl App {
                 }
             });
             ui.menu_button("Help", |ui| {
+                if ui.button("Show Log…").clicked() {
+                    self.show_log();
+                }
+                if ui.button("Copy Diagnostic Information").clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.copy_diagnostics(&ctx);
+                }
+                ui.separator();
                 if ui.button("About Real-Hi-Res").clicked() {
                     self.about = true;
                 }
@@ -2439,12 +2455,17 @@ mod tests {
         }
     }
 
+    /// The tests set the same environment variables (the saved results, the settings, the
+    /// log): one at a time.
+    static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn verdict(app: &App, name: &str) -> Verdict {
         app.results.values().find(|r| r.path.ends_with(name)).unwrap_or_else(|| panic!("no result for {name}")).verdict
     }
 
     #[test]
     fn scan_summary_saved_results_albums_and_fix() {
+        let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join(format!("rhr-gui-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let music = tmp.join("Artist").join("Album");
@@ -2589,6 +2610,147 @@ mod tests {
         frame(&ctx, &mut app);
         let text = app.lyrics_shown.as_ref().map(|(_, j)| j.text.clone()).unwrap_or_default();
         assert!(text.starts_with("Synced lyrics · Song.lrc") && text.contains("[00:01.00]  la la"), "{text}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// 1.13.0, the error log: Help → Copy Diagnostic Information and Help → Show Log… (the
+    /// window follows the log as it grows, its level filter, Copy, Open Log Folder, Close and
+    /// Esc), clicked as a user would.  `tests/test_applog.py` checks the Tk app.
+    #[test]
+    fn help_show_log_and_copy_diagnostic_information() {
+        use realhires::applog;
+        let _env = TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = std::env::temp_dir().join(format!("rhr-gui-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let logs = tmp.join("logs");
+        std::env::set_var("REALHIRES_RESULTS", tmp.join("results.sqlite"));
+        std::env::set_var("REALHIRES_SETTINGS", tmp.join("settings.json"));
+        std::env::set_var(applog::LOGS_ENV, &logs);
+        applog::use_folder(None);
+        applog::error("scan", "/music/a.flac could not be analysed: ffmpeg decode failed:\n[flac] invalid sync code");
+        applog::warning("lyrics", "/api/get: the server is busy; trying again in 1.0 s");
+        applog::info("app", "Started Real-Hi-Res (a test)");
+        let ctx = egui::Context::default();
+        let mut app = App::new(&ctx, Settings::default(), vec![]);
+
+        /// A frame at 1280 x 880 with these events: every text drawn with its place, and what
+        /// it put on the clipboard.
+        fn run(ctx: &egui::Context, app: &mut App, events: Vec<egui::Event>) -> (Vec<(String, Rect)>, Vec<String>) {
+            fn walk(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+                match shape {
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                    egui::Shape::Text(t) => out.push((t.galley.text().to_string(), t.visual_bounding_rect())),
+                    _ => {}
+                }
+            }
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 880.0))),
+                events,
+                ..Default::default()
+            };
+            let out = ctx.run_ui(raw, |ui| app.ui(ui));
+            let mut texts = vec![];
+            out.shapes.iter().for_each(|s| walk(&s.shape, &mut texts));
+            let copied = out
+                .platform_output
+                .commands
+                .iter()
+                .filter_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None })
+                .collect();
+            out.drop_without_applying_deltas();
+            (texts, copied)
+        }
+        let settle = |app: &mut App| (0..4).map(|_| run(&ctx, app, vec![])).last().unwrap().0;
+        // a click on the drawn text `label`: what it copied
+        let click =
+            |app: &mut App, label: &str| -> Vec<String> {
+                let texts = settle(app);
+                let at =
+                    texts.iter().rev().find(|(t, _)| t == label).map(|(_, r)| r.center()).unwrap_or_else(|| {
+                        panic!("no {label:?} in {:?}", texts.iter().map(|t| &t.0).collect::<Vec<_>>())
+                    });
+                let press = |pressed| egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                let mut copied = run(&ctx, app, vec![egui::Event::PointerMoved(at)]).1;
+                copied.extend(run(&ctx, app, vec![press(true)]).1);
+                copied.extend(run(&ctx, app, vec![press(false)]).1);
+                copied.extend(run(&ctx, app, vec![egui::Event::PointerMoved(Pos2::new(1270.0, 870.0))]).1);
+                copied
+            };
+        let entries_drawn = |texts: &[(String, Rect)]| {
+            texts.iter().find(|(t, _)| t.contains(" scan: /music/a.flac")).map(|(t, _)| t.clone())
+        };
+
+        // Help → Copy Diagnostic Information
+        click(&mut app, "Help");
+        let copied = click(&mut app, "Copy Diagnostic Information");
+        assert_eq!(copied.len(), 1, "{copied:?}");
+        let text = &copied[0];
+        assert!(text.starts_with(&format!("Real-Hi-Res {} (Rust version)\nSystem: ", realhires::VERSION)), "{text}");
+        assert!(text.contains("\nFFmpeg: ") && !text.contains("Sound output"), "{text}");
+        assert!(text.contains(&format!("Log folder: {}\n", logs.display())), "{text}");
+        assert!(
+            text.contains("Last errors (") &&
+            text.contains("ERROR   scan: /music/a.flac could not be analysed: ffmpeg decode failed:\n    [flac] invalid sync code\n"),
+            "{text}"
+        );
+        assert_eq!(app.status, crate::logwin::DIAGNOSTICS_COPIED);
+
+        // Help → Show Log…: the entries as the files hold them
+        click(&mut app, "Help");
+        click(&mut app, "Show Log…");
+        let w = app.log_win.as_ref().expect("the log window");
+        assert_eq!(w.filter(), "Everything");
+        let texts = settle(&mut app);
+        assert!(texts.iter().any(|(t, _)| t == "Log"), "the window's title");
+        let shown = entries_drawn(&texts).expect("the entries");
+        assert_eq!(shown, applog::entries_text(&applog::read_entries(&logs, 100, |_| true)));
+        assert!(shown.contains("WARNING lyrics: ") && shown.contains("INFO    app: "), "{shown}");
+        assert!(texts.iter().any(|(t, _)| t.contains(&format!("The log is kept in {} for 14 days.", logs.display()))));
+        // it follows the log as it grows (either version writes to the same files)
+        applog::error("fix", "/music/b.flac could not be converted: FFmpeg failed (exit code 1):\none\ntwo");
+        std::thread::sleep(crate::logwin::POLL + Duration::from_millis(50));
+        let shown = entries_drawn(&settle(&mut app)).unwrap();
+        assert!(
+            shown.ends_with(
+                "ERROR   fix: /music/b.flac could not be converted: FFmpeg failed (exit code 1):\n    one\n    two\n"
+            ),
+            "{shown}"
+        );
+        // the level filter
+        click(&mut app, "Errors");
+        assert_eq!(app.log_win.as_ref().unwrap().filter(), "Errors");
+        let shown = entries_drawn(&settle(&mut app)).unwrap();
+        assert!(!shown.contains("WARNING") && !shown.contains("INFO") && shown.contains("ERROR   fix:"), "{shown}");
+        // Copy: the entries shown, as the log holds them
+        let copied = click(&mut app, "Copy");
+        let want = applog::entries_text(&applog::shown(&app.log_win.as_ref().unwrap().entries, "Errors"));
+        assert_eq!(copied, [want]);
+        assert!(settle(&mut app).iter().any(|(t, _)| t == "Copied"), "it says so for a moment");
+        // Open Log Folder
+        click(&mut app, "Open Log Folder");
+        assert_eq!(crate::logwin::OPENED.with(|o| o.borrow().clone()), [logs.to_string_lossy().into_owned()]);
+        assert!(app.log_win.is_some());
+        // Esc closes it, and so does Close
+        let esc = egui::Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        run(&ctx, &mut app, vec![esc]);
+        assert!(app.log_win.is_none());
+        app.show_log();
+        assert_eq!(app.log_win.as_ref().unwrap().filter(), "Everything", "it opens with every entry");
+        click(&mut app, "Close");
+        assert!(app.log_win.is_none());
+        applog::stop();
+        drop(app);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

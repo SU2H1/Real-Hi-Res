@@ -48,7 +48,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
-from . import __version__
+from . import __version__, applog
 
 DEFAULT_SERVER = "https://lrclib.net"
 PROJECT_URL = "https://github.com/SU2H1/Real-Hi-Res"
@@ -229,6 +229,7 @@ class LrclibClient:
             return None
         return min(max(value, 0.0), MAX_RETRY_AFTER_S)
 
+    @applog.failures("lyrics", LyricsError)  # 1.13.0: every failure goes into the log
     def request(self, path: str, params: Dict[str, object]):
         """The parsed JSON answer, or None for 404.  Raises LyricsError / LyricsStopped."""
         url = f"{self.server}{path}?{urllib.parse.urlencode(params)}"
@@ -269,6 +270,7 @@ class LrclibClient:
                 else:
                     raise LyricsError(f"{self.host} refused the request (HTTP {status}{_api_message(body)}).")
             if attempt < MAX_ATTEMPTS:
+                applog.warning("lyrics", f"{path}: {problem}; trying again in {wait:.1f} s")
                 self._wait(wait)
                 backoff = min(backoff * 2, MAX_BACKOFF_S)
         raise LyricsError(f"No answer from {self.host} after {MAX_ATTEMPTS} attempts ({problem}).")

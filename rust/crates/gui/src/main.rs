@@ -5,6 +5,7 @@
 
 mod app;
 mod dialogs;
+mod logwin;
 mod lyrics;
 mod plots;
 mod style;
@@ -36,6 +37,8 @@ fn main() {
         return;
     }
     let cfg = realhires::settings::load(None);
+    // 1.13.0: the log, from the facts of this start on (and the threads that panic)
+    realhires::applog::start_app(None);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Real-Hi-Res")
         .with_inner_size([1280.0, 880.0])
@@ -54,6 +57,7 @@ fn main() {
         }),
     );
     if let Err(e) = res {
+        realhires::applog::error("app", &format!("The window could not be opened: {e}"));
         let text = format!(
             "Real-Hi-Res cannot open its window: {e}\n\nThe desktop app needs a graphical desktop with OpenGL 2.0 or \
              newer (on Linux X11 or Wayland); updating the graphics driver usually helps. The command-line tool \

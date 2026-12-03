@@ -1,10 +1,12 @@
-## What's new in 1.12.1
+## What's new in 1.13.0
 
-Double-clicking the command-line tool now opens the app. The Windows packages contain two programs each: the desktop app (`realhires-gui.exe` in the Rust version, `RealHiRes.exe` in the Python version) and the command-line tool (`realhires.exe` and `realhires-cli.exe`), which checks the folders you name in a terminal. Double-clicked in Explorer, the command-line tool used to open a terminal window that showed a short usage message and nothing else. Now it opens the desktop app next to it instead. If the app is missing, the window says what to start and stays open until you press Enter.
+An error log, for finding and fixing problems. Both desktop apps (the Python and the Rust version) now note what goes wrong: a file that could not be analysed, with FFmpeg's whole output; a fix that FFmpeg refused or that could not be saved, again with FFmpeg's whole output; every LRCLIB request that failed and each retry; and background work that stopped with an error. At each start they also note the app's version, the system and which FFmpeg they use. The log is written to text files on your computer, one per day, in a `logs` folder next to the saved results, and nothing is sent anywhere. Files older than 14 days are removed (earlier when all of them together are above 20 MB), and keys, tokens and passwords are replaced by `[hidden]` before anything is written.
 
-The Rust desktop app also shows a message box when it cannot open its window, for example on a computer whose graphics driver has no OpenGL 2.0, instead of closing without a word.
+The **Help** menu has two new entries. **Show Log…** opens a window that shows the log as it grows, like a terminal, with **Errors**, **Warnings** and **Everything** to choose what is shown, **Copy** and **Open Log Folder**. **Copy Diagnostic Information** copies the version, the system, FFmpeg, the log folder and the last ten errors, ready to paste into an issue.
 
-Nothing else has changed since 1.12.0. Its release page describes the synced lyrics from LRCLIB, the After fix column, the pop-up after fixing and the new Rust version.
+The command-line tools keep printing to the terminal as before and gained `--log FILE`, which also writes the same entries to a file of your choice.
+
+The Python and the Rust version write the same files in the same format, the one Universal Music Player uses too, so each one's log window shows what both have written. The detection is unchanged.
 
 ## Download
 
